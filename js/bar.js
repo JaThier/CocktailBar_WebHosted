@@ -16,7 +16,11 @@ import {
   updateEvent,
   updateInventory,
   updateOrder,
-} from './firebase.js?v=3';
+  addShoppingListItem,
+  deleteShoppingListItem,
+  listenToShoppingList,
+  updateShoppingListItem,
+} from './firebase.js?v=4';
 import { escapeHtml, getCocktailImageCandidates, getIngredientNames, isCocktailAvailable, loadConfig, normalizeCocktailProperties, parseBarKey, sortCocktailsByName } from './shared.js?v=3';
 
 const state = {
@@ -24,6 +28,8 @@ const state = {
   config: null,
   cocktails: [],
   inventory: {},
+  shoppingList: [],
+  inventorySubView: 'pantry',
   orders: [],
   events: [],
   activeTab: 'cocktails',
@@ -77,6 +83,8 @@ function getStorageKey(key) {
 function resetBarState() {
   state.cocktails = [];
   state.inventory = {};
+  state.shoppingList = [];
+  state.inventorySubView = 'pantry';
   state.orders = [];
   state.events = [];
 }
@@ -870,30 +878,200 @@ function renderMuseumCustomTab() {
 }
 
 function renderInventoryTab() {
-  const ingredients = getAllIngredients();
-  const allChecked = ingredients.length > 0 && ingredients.every((ingredient) => state.inventory[ingredient] !== false);
+  const isShoppingList = state.inventorySubView === 'shoppingList';
+  const openShoppingCount = (state.shoppingList || []).filter(item => !item.checked).length;
+  const totalShoppingCount = (state.shoppingList || []).length;
 
-  tabContentElement.innerHTML = `
-    <div class="section-title">
-      <h3>Vorratskammer</h3>
-    </div>
-    ${ingredients.length ? `
-    <div class="inventory-list" style="margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border-color, #ccc);">
-      <label class="inventory-item">
-        <input type="checkbox" data-action="toggle-all-ingredients" ${allChecked ? 'checked' : ''} />
-        <span><strong>Alle auswählen</strong></span>
-      </label>
-    </div>
-    ` : ''}
-    <div class="inventory-list">
-      ${ingredients.length ? ingredients.map((ingredient) => `
-        <label class="inventory-item">
-          <input type="checkbox" data-ingredient="${ingredient}" ${state.inventory[ingredient] !== false ? 'checked' : ''} />
-          <span>${ingredient}</span>
-        </label>
-      `).join('') : '<p class="empty-state">Noch keine Zutaten vorhanden.</p>'}
+  const subNavHtml = `
+    <div class="inventory-subnav">
+      <button type="button" class="sub-tab-button ${!isShoppingList ? 'active' : ''}" data-action="switch-inventory-subview" data-subview="pantry">
+        📦 Vorratskammer
+      </button>
+      <button type="button" class="sub-tab-button ${isShoppingList ? 'active' : ''}" data-action="switch-inventory-subview" data-subview="shoppingList">
+        🛒 Einkaufsliste
+        ${totalShoppingCount > 0 ? `<span class="badge" title="${openShoppingCount} offene Artikel">${openShoppingCount > 0 ? openShoppingCount : '✓'}</span>` : ''}
+      </button>
     </div>
   `;
+
+  if (isShoppingList) {
+    const shoppingItems = [...(state.shoppingList || [])];
+    shoppingItems.sort((a, b) => {
+      if (Boolean(a.checked) !== Boolean(b.checked)) {
+        return a.checked ? 1 : -1;
+      }
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+    const checkedCount = shoppingItems.filter(i => i.checked).length;
+
+    tabContentElement.innerHTML = `
+      ${subNavHtml}
+      <div class="shopping-list-view-container">
+        <div class="section-title" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem;">
+          <h3 style="margin: 0;">Einkaufsliste</h3>
+          ${checkedCount > 0 ? `
+            <button type="button" class="danger-button" data-action="clear-checked-shopping-items" style="font-size: 0.85rem; padding: 0.4rem 0.75rem;">
+              Erledigte löschen (${checkedCount})
+            </button>
+          ` : ''}
+        </div>
+
+        <div class="shopping-add-bar" style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem;">
+          <input type="text" id="shopping-item-input" placeholder="Zutat oder Notiz hinzufügen..." style="flex: 1; min-width: 0; padding: 0.6rem 0.85rem; border-radius: 0.6rem; border: 1px solid var(--color-surface-border, #e5e7eb); font: inherit;" />
+          <button type="button" class="primary-button" data-action="add-custom-shopping-item" style="padding: 0.6rem 1rem; white-space: nowrap;">
+            + Hinzufügen
+          </button>
+        </div>
+
+        <div class="shopping-items-list" style="display: grid; gap: 0.6rem;">
+          ${shoppingItems.length ? shoppingItems.map((item) => {
+            const isChecked = Boolean(item.checked);
+            const isAvailableInInventory = state.inventory[item.name] === true;
+            return `
+              <div class="shopping-item-card ${isChecked ? 'is-checked' : ''}" style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 0.9rem; border: 1px solid var(--color-surface-border, #e5e7eb); border-radius: 0.75rem; background: var(--color-surface, #fff); transition: all 0.15s ease; ${isChecked ? 'opacity: 0.65; background: var(--color-surface-border, #f9fafb);' : ''}">
+                <label style="display: flex; align-items: center; gap: 0.65rem; flex: 1; min-width: 0; cursor: pointer; margin: 0;">
+                  <input type="checkbox" data-action="toggle-shopping-item" data-shopping-id="${item.id}" data-name="${escapeHtml(item.name)}" ${isChecked ? 'checked' : ''} style="width: 1.15rem; height: 1.15rem; cursor: pointer;" />
+                  <span class="shopping-item-text" style="${isChecked ? 'text-decoration: line-through;' : ''} word-break: break-word;">
+                    ${escapeHtml(item.name)}
+                  </span>
+                </label>
+                <div style="display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0;">
+                  ${isChecked ? `
+                    <span class="shopping-status-badge is-available" title="Automatisch im Vorrat als vorhanden markiert" style="font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 0.35rem; background: rgba(15, 118, 110, 0.12); color: var(--color-primary, #0f766e); font-weight: 500;">
+                      ✓ Vorrätig
+                    </span>
+                  ` : isAvailableInInventory ? `
+                    <span class="shopping-status-badge" title="Zutat ist im Vorrat vorhanden" style="font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 0.35rem; background: var(--color-surface-border, #f3f4f6); color: var(--color-text-muted, #6b7280);">
+                      im Vorrat
+                    </span>
+                  ` : ''}
+                  <button type="button" class="danger-button" data-action="delete-shopping-item" data-shopping-id="${item.id}" title="Aus Einkaufsliste löschen" aria-label="Aus Einkaufsliste löschen" style="padding: 0.35rem 0.6rem; font-size: 0.85rem; border-radius: 0.4rem; line-height: 1;">
+                    ✕
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('') : `
+            <div class="empty-state" style="text-align: center; padding: 2.5rem 1rem; color: var(--color-text-muted, #6b7280); background: var(--color-surface, #fff); border-radius: 0.9rem; border: 1px dashed var(--color-surface-border, #e5e7eb);">
+              <p style="font-size: 1.1rem; font-weight: 500; margin-bottom: 0.5rem; color: var(--color-text, #1f2937);">🛒 Deine Einkaufsliste ist leer</p>
+              <p style="margin: 0; font-size: 0.9rem;">
+                Schalte oben auf <strong>Vorratskammer</strong> um und klicke bei beliebigen Zutaten auf <strong>+ 🛒</strong>, oder tippe oben direkt Artikel ein.
+              </p>
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // Vorratskammer view
+  const ingredients = getAllIngredients();
+  const allChecked = ingredients.length > 0 && ingredients.every((ingredient) => state.inventory[ingredient] !== false);
+  const missingIngredients = ingredients.filter((ing) => state.inventory[ing] === false);
+
+  const shoppingItemsByName = new Map(
+    (state.shoppingList || []).map(item => [item.name.toLowerCase().trim(), item])
+  );
+
+  tabContentElement.innerHTML = `
+    ${subNavHtml}
+    <div class="inventory-view-container">
+      <div class="section-title" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem;">
+        <h3 style="margin: 0;">Vorratskammer</h3>
+        ${missingIngredients.length > 0 ? `
+          <button type="button" class="secondary-button" data-action="add-missing-to-shopping-list" style="font-size: 0.85rem; padding: 0.4rem 0.75rem;">
+            🛒 Fehlende auf Einkaufsliste (${missingIngredients.length})
+          </button>
+        ` : ''}
+      </div>
+
+      ${ingredients.length ? `
+      <div class="inventory-list" style="margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--color-surface-border, #ccc);">
+        <div class="inventory-item" style="display: flex; align-items: center; justify-content: space-between;">
+          <label class="inventory-item-label" style="display: flex; align-items: center; gap: 0.55rem; cursor: pointer; flex: 1; margin: 0;">
+            <input type="checkbox" data-action="toggle-all-ingredients" ${allChecked ? 'checked' : ''} />
+            <span><strong>Alle auswählen</strong></span>
+          </label>
+        </div>
+      </div>
+      ` : ''}
+
+      <div class="inventory-list">
+        ${ingredients.length ? ingredients.map((ingredient) => {
+          const isAvailable = state.inventory[ingredient] !== false;
+          const shoppingItem = shoppingItemsByName.get(ingredient.toLowerCase().trim());
+          const isOnListAndOpen = Boolean(shoppingItem && !shoppingItem.checked);
+          const isOnListChecked = Boolean(shoppingItem && shoppingItem.checked);
+
+          return `
+            <div class="inventory-item" style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+              <label class="inventory-item-label" style="display: flex; align-items: center; gap: 0.55rem; cursor: pointer; flex: 1; min-width: 0; margin: 0;">
+                <input type="checkbox" data-ingredient="${ingredient}" ${isAvailable ? 'checked' : ''} />
+                <span style="${!isAvailable ? 'color: var(--color-text-muted, #6b7280);' : ''}">${escapeHtml(ingredient)}</span>
+              </label>
+              <button type="button" 
+                      class="inventory-add-shopping-btn ${isOnListAndOpen ? 'is-on-list' : ''}" 
+                      data-action="add-ingredient-to-shopping-list" 
+                      data-ingredient="${escapeHtml(ingredient)}"
+                      title="${isOnListAndOpen ? 'Bereits auf der Einkaufsliste' : isOnListChecked ? 'Bereits erledigt auf Liste (klicken zum erneuten Hinzufügen)' : 'Auf Einkaufsliste setzen'}">
+                ${isOnListAndOpen ? '✓ Auf Liste' : '+ 🛒'}
+              </button>
+            </div>
+          `;
+        }).join('') : '<p class="empty-state">Noch keine Zutaten vorhanden.</p>'}
+      </div>
+    </div>
+  `;
+}
+
+async function handleAddIngredientToShoppingList(ingredientName) {
+  const normalized = String(ingredientName || '').trim();
+  if (!normalized) return;
+
+  const barId = state.config?.barId || state.barKey;
+  const existing = (state.shoppingList || []).find(
+    (item) => String(item.name || '').toLowerCase().trim() === normalized.toLowerCase()
+  );
+
+  if (existing) {
+    if (existing.checked) {
+      await updateShoppingListItem(barId, existing.id, { checked: false });
+    }
+  } else {
+    await addShoppingListItem(barId, { name: normalized, checked: false });
+  }
+}
+
+async function handleAddMissingToShoppingList() {
+  const ingredients = getAllIngredients();
+  const missing = ingredients.filter((ing) => state.inventory[ing] === false);
+  const barId = state.config?.barId || state.barKey;
+
+  for (const ingredient of missing) {
+    const existing = (state.shoppingList || []).find(
+      (item) => String(item.name || '').toLowerCase().trim() === ingredient.toLowerCase().trim()
+    );
+    if (!existing) {
+      await addShoppingListItem(barId, { name: ingredient, checked: false });
+    } else if (existing.checked) {
+      await updateShoppingListItem(barId, existing.id, { checked: false });
+    }
+  }
+}
+
+async function handleClearCheckedShoppingItems() {
+  const checkedItems = (state.shoppingList || []).filter((item) => item.checked);
+  if (!checkedItems.length) return;
+
+  const confirmed = window.confirm(`Möchtest du ${checkedItems.length} erledigte(n) Artikel wirklich aus der Liste entfernen?`);
+  if (!confirmed) return;
+
+  const barId = state.config?.barId || state.barKey;
+  for (const item of checkedItems) {
+    await deleteShoppingListItem(barId, item.id);
+  }
 }
 
 async function addIngredientToInventory(ingredientName) {
@@ -1290,6 +1468,31 @@ function bindContentEvents() {
       return;
     }
 
+    if (target.dataset.action === 'toggle-shopping-item') {
+      const shoppingId = target.dataset.shoppingId;
+      const itemName = target.dataset.name;
+      const isChecked = target.checked;
+      const barId = state.config?.barId || state.barKey;
+
+      try {
+        await updateShoppingListItem(barId, shoppingId, { checked: isChecked });
+
+        if (isChecked && itemName) {
+          if (state.inventory[itemName] !== true) {
+            state.inventory = {
+              ...state.inventory,
+              [itemName]: true,
+            };
+            await updateInventory(barId, { [itemName]: true });
+          }
+        }
+      } catch (error) {
+        console.error('Einkaufslisten-Status konnte nicht aktualisiert werden.', error);
+        alert('Eintrag konnte nicht aktualisiert werden.');
+      }
+      return;
+    }
+
     if (target.dataset.ingredient) {
       const nextInventoryState = {
         ...state.inventory,
@@ -1310,6 +1513,16 @@ function bindContentEvents() {
       } catch (error) {
         console.error('Inventar konnte nicht gespeichert werden.', error);
         alert('Inventar konnte nicht gespeichert werden.');
+      }
+    }
+  });
+
+  tabContentElement.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target.id === 'shopping-item-input') {
+      event.preventDefault();
+      const addBtn = tabContentElement.querySelector('[data-action="add-custom-shopping-item"]');
+      if (addBtn) {
+        addBtn.click();
       }
     }
   });
@@ -1345,6 +1558,66 @@ function bindContentEvents() {
     if (button.dataset.role === 'select-cocktail') {
       state.selectedCocktailId = button.dataset.id;
       renderContent();
+      return;
+    }
+
+    if (button.dataset.action === 'switch-inventory-subview') {
+      state.inventorySubView = button.dataset.subview;
+      renderContent();
+      return;
+    }
+
+    if (button.dataset.action === 'add-ingredient-to-shopping-list') {
+      const ingredient = button.dataset.ingredient;
+      try {
+        await handleAddIngredientToShoppingList(ingredient);
+      } catch (error) {
+        console.error('Konnte nicht zur Einkaufsliste hinzugefügt werden.', error);
+        alert('Konnte nicht zur Einkaufsliste hinzugefügt werden.');
+      }
+      return;
+    }
+
+    if (button.dataset.action === 'add-missing-to-shopping-list') {
+      try {
+        await handleAddMissingToShoppingList();
+      } catch (error) {
+        console.error('Fehlende Zutaten konnten nicht hinzugefügt werden.', error);
+      }
+      return;
+    }
+
+    if (button.dataset.action === 'add-custom-shopping-item') {
+      const input = tabContentElement.querySelector('#shopping-item-input');
+      const val = input?.value.trim();
+      if (!val) return;
+      try {
+        await handleAddIngredientToShoppingList(val);
+        input.value = '';
+      } catch (error) {
+        console.error('Artikel konnte nicht hinzugefügt werden.', error);
+      }
+      return;
+    }
+
+    if (button.dataset.action === 'delete-shopping-item') {
+      const shoppingId = button.dataset.shoppingId;
+      const barId = state.config?.barId || state.barKey;
+      try {
+        await deleteShoppingListItem(barId, shoppingId);
+      } catch (error) {
+        console.error('Eintrag konnte nicht gelöscht werden.', error);
+        alert('Eintrag konnte nicht gelöscht werden.');
+      }
+      return;
+    }
+
+    if (button.dataset.action === 'clear-checked-shopping-items') {
+      try {
+        await handleClearCheckedShoppingItems();
+      } catch (error) {
+        console.error('Erledigte Einträge konnten nicht gelöscht werden.', error);
+      }
       return;
     }
 
@@ -1715,6 +1988,11 @@ async function init() {
 
     listenToInventory(state.config.barId || state.barKey, (inventory) => {
       state.inventory = inventory && typeof inventory === 'object' ? inventory : {};
+      renderContent();
+    });
+
+    listenToShoppingList(state.config.barId || state.barKey, (shoppingList) => {
+      state.shoppingList = Array.isArray(shoppingList) ? shoppingList : [];
       renderContent();
     });
 

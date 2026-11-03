@@ -331,6 +331,80 @@ export async function updateEvent(barId, eventId, eventData) {
   return nextEvent;
 }
 
+function getShoppingListPath(barId) {
+  const safeBarId = String(barId || 'default').trim() || 'default';
+  return `bars/${encodeURIComponent(safeBarId)}/shoppingList`;
+}
+
+export function listenToShoppingList(barId, callback) {
+  const client = getActiveClient();
+  if (!client.isConfigured || !client.database) {
+    callback([]);
+    return () => {};
+  }
+
+  const listRef = ref(client.database, getShoppingListPath(barId));
+  return onValue(listRef, (snapshot) => {
+    const items = [];
+
+    if (snapshot.exists()) {
+      snapshot.forEach((child) => {
+        const item = child.val() || {};
+        items.push({
+          ...item,
+          id: child.key,
+        });
+      });
+    }
+
+    callback(items);
+  }, (error) => {
+    console.error('Einkaufsliste konnte nicht geladen werden.', error);
+    callback([]);
+  });
+}
+
+export async function addShoppingListItem(barId, itemData) {
+  const client = getActiveClient();
+  if (!client.isConfigured || !client.database) {
+    throw new Error('Firebase ist nicht konfiguriert.');
+  }
+
+  const listRef = ref(client.database, getShoppingListPath(barId));
+  const newItemRef = push(listRef);
+  const nextItem = {
+    name: String(itemData?.name || '').trim(),
+    checked: Boolean(itemData?.checked),
+    createdAt: itemData?.createdAt || new Date().toISOString(),
+    id: newItemRef.key,
+  };
+
+  await set(newItemRef, nextItem);
+  return nextItem;
+}
+
+export async function updateShoppingListItem(barId, itemId, patch) {
+  const client = getActiveClient();
+  if (!client.isConfigured || !client.database) {
+    throw new Error('Firebase ist nicht konfiguriert.');
+  }
+
+  const itemRef = ref(client.database, `${getShoppingListPath(barId)}/${encodeURIComponent(itemId)}`);
+  await update(itemRef, patch);
+  return patch;
+}
+
+export async function deleteShoppingListItem(barId, itemId) {
+  const client = getActiveClient();
+  if (!client.isConfigured || !client.database) {
+    throw new Error('Firebase ist nicht konfiguriert.');
+  }
+
+  const itemRef = ref(client.database, `${getShoppingListPath(barId)}/${encodeURIComponent(itemId)}`);
+  await remove(itemRef);
+  return true;
+}
+
 export function listenToEvents(barId, callback) {
   const client = getActiveClient();
   if (!client.isConfigured || !client.database) {

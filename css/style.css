@@ -576,13 +576,22 @@ h3 {
 
 .inventory-item {
   display: flex;
-  justify-content: flex-start;
+  justify-content: space-between;
   align-items: center;
   gap: 0.55rem;
   width: 100%;
   text-align: left;
-  cursor: pointer;
   background: var(--color-pantry-surface, var(--color-surface));
+}
+
+.inventory-item-label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  margin: 0;
 }
 
 .museum-tabs {
@@ -1078,4 +1087,101 @@ h3 {
     width: auto;
     height: 1px;
   }
+}
+
+/* Sub-Navigation between Vorratskammer and Einkaufsliste */
+.inventory-subnav {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-bottom: 1.25rem;
+  background: var(--color-surface);
+  padding: 0.3rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-surface-border);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.sub-tab-button {
+  padding: 0.45rem 0.95rem;
+  border-radius: 0.55rem;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  transition: all 0.15s ease;
+}
+
+.sub-tab-button:hover {
+  color: var(--color-text);
+  background: var(--color-surface-border);
+}
+
+.sub-tab-button.active {
+  background: var(--color-primary);
+  color: var(--color-primary-text, #ffffff);
+}
+
+.sub-tab-button .badge {
+  background: rgba(255, 255, 255, 0.28);
+  color: inherit;
+  padding: 0.1rem 0.45rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sub-tab-button:not(.active) .badge {
+  background: var(--color-surface-border);
+  color: var(--color-text);
+}
+
+/* Add to Shopping List Button in Inventory Item */
+.inventory-add-shopping-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-surface-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.inventory-add-shopping-btn:hover {
+  background: var(--color-surface-border);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.inventory-add-shopping-btn.is-on-list {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+/* Shopping Item Cards */
+.shopping-item-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.shopping-item-card:hover {
+  border-color: var(--color-primary);
+}
+
+.shopping-item-card.is-checked {
+  background: color-mix(in srgb, var(--color-surface-border) 40%, var(--color-surface));
 }
