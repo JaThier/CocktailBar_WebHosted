@@ -1,27 +1,30 @@
-import { generateCocktailId, normalizeStrength } from './cocktail-utils.js?v=3';
-import { mountCocktailDbTab } from './cocktaildb.js?v=13';
 import {
   addCocktail,
   addEvent,
+  addShoppingListItem,
   checkAdminAccess,
   createFirebaseClient,
   deleteCocktail,
+  deleteCocktailImage,
   deleteOrder,
+  deleteShoppingListItem,
+  fetchCocktailImage,
   listenToCocktails,
   listenToEvents,
   listenToInventory,
   listenToOrders,
+  listenToShoppingList,
+  saveCocktailImage,
   signInBartender,
   updateCocktail,
   updateEvent,
   updateInventory,
   updateOrder,
-  addShoppingListItem,
-  deleteShoppingListItem,
-  listenToShoppingList,
   updateShoppingListItem,
 } from './firebase.js?v=4';
-import { escapeHtml, getCocktailImageCandidates, getIngredientNames, isCocktailAvailable, loadConfig, normalizeCocktailProperties, parseBarKey, sortCocktailsByName } from './shared.js?v=3';
+import { compressImageToWebP, escapeHtml, getCocktailImageCandidates, getIngredientNames, isCocktailAvailable, loadConfig, normalizeCocktailProperties, parseBarKey, sortCocktailsByName } from './shared.js?v=3';
+
+const imageCache = new Map();
 
 const state = {
   barKey: 'default',
@@ -281,7 +284,7 @@ function getAllIngredients() {
 function attachCocktailImages() {
   const cards = tabContentElement?.querySelectorAll('.editor-card') || [];
 
-  cards.forEach((card) => {
+  cards.forEach(async (card) => {
     const imageHost = card.querySelector('[data-image-host]');
     if (!imageHost) {
       return;
@@ -294,34 +297,34 @@ function attachCocktailImages() {
       return;
     }
 
-    const candidates = getCocktailImageCandidates(cocktail, state.config?.barId || state.barKey);
-    if (!candidates.length) {
-      imageHost.innerHTML = '';
-      return;
-    }
+    const barId = state.config?.barId || state.barKey;
+    const slug = generateCocktailId(cocktail.name || cocktail.id || 'cocktail');
+    const localImagePath = `./config/images/${barId}/${slug}.png`;
 
-    let index = 0;
-    const image = document.createElement('img');
-    image.className = 'editor-image';
-    image.alt = (cocktail.name || 'Cocktail').replace(/"/g, '&quot;');
+    const renderImg = (src) => {
+      imageHost.innerHTML = `<img src="${src}" class="editor-image" alt="${(cocktail.name || 'Cocktail').replace(/"/g, '&quot;')}" onerror="this.style.display='none';" />`;
+    };
 
-    const tryNextCandidate = () => {
-      if (index >= candidates.length) {
-        imageHost.innerHTML = '';
+    if (cocktail.hasImage || cocktail.image) {
+      if (imageCache.has(cocktailId)) {
+        renderImg(imageCache.get(cocktailId));
         return;
       }
-
-      image.src = candidates[index];
-      index += 1;
-    };
-
-    image.onerror = tryNextCandidate;
-    image.onload = () => {
-      imageHost.innerHTML = '';
-      imageHost.appendChild(image);
-    };
-
-    tryNextCandidate();
+      imageHost.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:0.8rem;color:var(--color-text-muted);">Lädt...</div>';
+      try {
+        const dataUrl = await fetchCocktailImage(barId, cocktailId);
+        if (dataUrl) {
+          imageCache.set(cocktailId, dataUrl);
+          renderImg(dataUrl);
+        } else {
+          renderImg(localImagePath);
+        }
+      } catch (e) {
+        renderImg(localImagePath);
+      }
+    } else {
+      renderImg(localImagePath);
+    }
   });
 }
 
@@ -484,7 +487,7 @@ function renderCocktailsTab(options = {}) {
                 <div class="editor-image-host" data-image-host></div>
                 <div class="editor-image-actions" style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; width: 100%; max-width: 140px;">
                   <button class="secondary-button" data-action="upload-image" type="button" style="padding: 0.4rem; font-size: 0.85rem;">Bild hochladen</button>
-                  ${selectedCocktail.image ? '<button class="danger-button" data-action="remove-image" type="button" style="padding: 0.4rem; font-size: 0.85rem;">Bild entfernen</button>' : ''}
+                  ${(selectedCocktail.hasImage || selectedCocktail.image) ? '<button class="danger-button" data-action="remove-image" type="button" style="padding: 0.4rem; font-size: 0.85rem;">Bild entfernen</button>' : ''}
                   <input type="file" class="image-upload-input" accept="image/*" style="display: none;" />
                 </div>
               </div>
@@ -1194,34 +1197,30 @@ function attachOrderImage(selectedOrder) {
     return;
   }
 
-  const candidates = getCocktailImageCandidates(cocktail, state.config?.barId || state.barKey);
-  if (!candidates.length) {
-    imageHost.innerHTML = '';
-    return;
-  }
+  const barId = state.config?.barId || state.barKey;
+  const slug = generateCocktailId(cocktail.name || cocktail.id || 'cocktail');
+  const localImagePath = `./config/images/${barId}/${slug}.png`;
 
-  let index = 0;
-  const image = document.createElement('img');
-  image.className = 'editor-image';
-  image.alt = (cocktail.name || 'Cocktail').replace(/"/g, '&quot;');
+  const renderImg = (src) => {
+    imageHost.innerHTML = `<img src="${src}" class="editor-image" alt="${(cocktail.name || 'Cocktail').replace(/"/g, '&quot;')}" onerror="this.style.display='none';" />`;
+  };
 
-  const tryNextCandidate = () => {
-    if (index >= candidates.length) {
-      imageHost.innerHTML = '';
+  if (cocktail.hasImage || cocktail.image) {
+    if (imageCache.has(cocktail.id)) {
+      renderImg(imageCache.get(cocktail.id));
       return;
     }
-
-    image.src = candidates[index];
-    index += 1;
-  };
-
-  image.onerror = tryNextCandidate;
-  image.onload = () => {
-    imageHost.innerHTML = '';
-    imageHost.appendChild(image);
-  };
-
-  tryNextCandidate();
+    fetchCocktailImage(barId, cocktail.id).then((dataUrl) => {
+      if (dataUrl) {
+        imageCache.set(cocktail.id, dataUrl);
+        renderImg(dataUrl);
+      } else {
+        renderImg(localImagePath);
+      }
+    }).catch(() => renderImg(localImagePath));
+  } else {
+    renderImg(localImagePath);
+  }
 }
 
 function renderOrdersTab() {
@@ -1346,24 +1345,7 @@ function bindTabEvents() {
   });
 }
 
-async function uploadImageToImgBB(file) {
-  const apiKey = '42855a3501b3cdff3979818605f77eb3';
-  const url = `https://api.imgbb.com/1/upload?key=${apiKey}`;
-  const formData = new FormData();
-  formData.append('image', file);
 
-  const response = await fetch(url, {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!response.ok) {
-    throw new Error('Upload fehlgeschlagen');
-  }
-
-  const result = await response.json();
-  return result.data.url;
-}
 
 async function updateCocktailInFirebase(cocktailId, patch) {
   const cocktail = state.cocktails.find((item) => item.id === cocktailId);
@@ -1759,13 +1741,18 @@ function bindContentEvents() {
         button.textContent = 'Lädt...';
 
         try {
-          const imageUrl = await uploadImageToImgBB(file);
+          button.textContent = 'Komprimiere...';
           const cocktailId = card.dataset.cocktailId;
-          await updateCocktailInFirebase(cocktailId, { image: imageUrl });
+          const barId = state.config?.barId || state.barKey;
+          const compressedDataUrl = await compressImageToWebP(file, 600, 0.8);
+          button.textContent = 'Speichere...';
+          await saveCocktailImage(barId, cocktailId, compressedDataUrl);
+          imageCache.set(cocktailId, compressedDataUrl);
+          await updateCocktailInFirebase(cocktailId, { hasImage: true, imageUpdatedAt: Date.now(), image: null });
           renderContent();
         } catch (error) {
           console.error('Bild-Upload fehlgeschlagen.', error);
-          alert('Bild-Upload fehlgeschlagen.');
+          alert('Bild-Upload fehlgeschlagen: ' + (error.message || 'Unbekannter Fehler'));
         } finally {
           button.disabled = false;
           button.textContent = 'Bild hochladen';
@@ -1785,8 +1772,16 @@ function bindContentEvents() {
       const confirmed = window.confirm('Bisheriges Bild wirklich entfernen?');
       if (!confirmed) return;
 
-      await updateCocktailInFirebase(cocktailId, { image: null });
-      renderContent();
+      const barId = state.config?.barId || state.barKey;
+      try {
+        await deleteCocktailImage(barId, cocktailId);
+        imageCache.delete(cocktailId);
+        await updateCocktailInFirebase(cocktailId, { hasImage: false, imageUpdatedAt: null, image: null });
+        renderContent();
+      } catch (error) {
+        console.error('Bild konnte nicht entfernt werden.', error);
+        alert('Bild konnte nicht entfernt werden.');
+      }
       return;
     }
 

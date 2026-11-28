@@ -1,4 +1,4 @@
-import { createFirebaseClient, listenToCocktails, listenToInventory, listenToOrders, addOrder, signInGuest } from './firebase.js?v=3';
+import { createFirebaseClient, listenToCocktails, listenToInventory, listenToOrders, addOrder, signInGuest, fetchCocktailImage } from './firebase.js?v=4';
 import { generateCocktailId, normalizeStrength } from './cocktail-utils.js?v=3';
 import { parseBarKey, loadConfig, normalizeCocktailProperties, getIngredientNames, isCocktailAvailable, sortCocktailsByName } from './shared.js?v=3';
 
@@ -311,15 +311,43 @@ function getOrderCocktailName(order) {
   return firstItem?.name || 'Cocktail';
 }
 
+const imageCache = new Map();
+
 function getCocktailImageMarkup(cocktail) {
   const safeAlt = (cocktail.name || 'Cocktail').replace(/"/g, '&quot;');
   const slug = generateCocktailId(cocktail.name || cocktail.id || 'cocktail');
   const localImagePath = `./config/images/${state.barKey}/${slug}.png`;
-  const remoteImage = cocktail.image || '';
-  const imageSource = remoteImage || localImagePath;
-  const fallback = remoteImage ? localImagePath : '';
 
-  return `<img src="${imageSource}" alt="${safeAlt}" onerror="this.onerror=null; ${fallback ? `this.src='${fallback}';` : ''}" />`;
+  if (cocktail.hasImage || cocktail.image) {
+    if (imageCache.has(cocktail.id)) {
+      return `<img src="${imageCache.get(cocktail.id)}" alt="${safeAlt}" />`;
+    }
+    requestCocktailImage(cocktail.id, state.config?.barId || state.barKey, safeAlt, localImagePath);
+    return `<div class="cocktail-image-placeholder" data-cocktail-image-host="${cocktail.id}" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--color-surface-border);border-radius:0.75rem;min-height:180px;">
+      <span style="font-size:0.85rem;color:var(--color-text-muted);">Lädt Bild...</span>
+    </div>`;
+  }
+
+  return `<img src="${localImagePath}" alt="${safeAlt}" onerror="this.style.display='none';" />`;
+}
+
+async function requestCocktailImage(cocktailId, barId, altText, fallbackSrc) {
+  try {
+    const dataUrl = await fetchCocktailImage(barId, cocktailId);
+    if (dataUrl) {
+      imageCache.set(cocktailId, dataUrl);
+    }
+    const hosts = document.querySelectorAll(`[data-cocktail-image-host="${cocktailId}"]`);
+    hosts.forEach((host) => {
+      const src = dataUrl || fallbackSrc;
+      host.outerHTML = `<img src="${src}" alt="${altText}" onerror="this.style.display='none';" />`;
+    });
+  } catch (err) {
+    const hosts = document.querySelectorAll(`[data-cocktail-image-host="${cocktailId}"]`);
+    hosts.forEach((host) => {
+      host.outerHTML = `<img src="${fallbackSrc}" alt="${altText}" onerror="this.style.display='none';" />`;
+    });
+  }
 }
 
 function getCocktailDescription(cocktail) {

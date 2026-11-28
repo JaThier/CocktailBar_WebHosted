@@ -142,6 +142,48 @@ export async function deleteCocktail(barId, cocktailId) {
   await remove(cocktailRef);
 }
 
+function getCocktailImagesPath(barId) {
+  const safeBarId = String(barId || 'default').trim() || 'default';
+  return `bars/${encodeURIComponent(safeBarId)}/cocktailImages`;
+}
+
+export async function saveCocktailImage(barId, cocktailId, imageData) {
+  const client = getActiveClient();
+  if (!client.isConfigured || !client.database) {
+    throw new Error('Firebase ist nicht konfiguriert.');
+  }
+
+  const imageRef = ref(client.database, `${getCocktailImagesPath(barId)}/${encodeURIComponent(cocktailId)}`);
+  await set(imageRef, imageData);
+  return imageData;
+}
+
+export async function deleteCocktailImage(barId, cocktailId) {
+  const client = getActiveClient();
+  if (!client.isConfigured || !client.database) {
+    return;
+  }
+
+  const imageRef = ref(client.database, `${getCocktailImagesPath(barId)}/${encodeURIComponent(cocktailId)}`);
+  await remove(imageRef);
+  return true;
+}
+
+export async function fetchCocktailImage(barId, cocktailId) {
+  const client = getActiveClient();
+  if (!client.isConfigured || !client.database) {
+    return null;
+  }
+
+  const imageRef = ref(client.database, `${getCocktailImagesPath(barId)}/${encodeURIComponent(cocktailId)}`);
+  const snapshot = await get(imageRef);
+  if (snapshot.exists()) {
+    return snapshot.val();
+  }
+  return null;
+}
+
+
 export function listenToCocktails(barId, callback) {
   const client = getActiveClient();
   if (!client.isConfigured || !client.database) {
