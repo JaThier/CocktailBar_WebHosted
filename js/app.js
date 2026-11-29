@@ -223,6 +223,7 @@ function renderFilters() {
   const filters = [
     { key: 'all', label: 'Alle' },
     ...strengthFilters,
+    { key: 'no-image', label: 'Ohne Bild' },
     ...propertyFilters.map((property) => ({ key: property, label: property })),
   ];
 
@@ -236,6 +237,8 @@ function renderFilters() {
 
       if (filter.key === 'all') {
         filterClass += ' filter-chip-all';
+      } else if (filter.key === 'no-image') {
+        filterClass += ' filter-chip-no-image';
       } else if (filter.key.startsWith('strength:')) {
         filterClass += ' filter-chip-strength';
       } else {
@@ -269,7 +272,7 @@ function getFilteredCocktails() {
   }
 
   const propertyFilters = state.activeFilterKeys.filter((filterKey) => {
-    return !filterKey.startsWith('strength:');
+    return !filterKey.startsWith('strength:') && filterKey !== 'no-image';
   });
 
   const strengthFilter = state.activeFilterKeys.find((filterKey) => filterKey.startsWith('strength:'));
@@ -277,6 +280,10 @@ function getFilteredCocktails() {
   if (strengthFilter) {
     const selectedStrength = strengthFilter.replace('strength:', '');
     filteredCocktails = filteredCocktails.filter((cocktail) => normalizeStrength(cocktail.strength) === selectedStrength);
+  }
+
+  if (state.activeFilterKeys.includes('no-image')) {
+    filteredCocktails = filteredCocktails.filter((cocktail) => !cocktail.hasImage && !cocktail.image);
   }
 
   if (propertyFilters.length) {

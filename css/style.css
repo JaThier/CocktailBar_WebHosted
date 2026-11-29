@@ -221,6 +221,17 @@ h3 {
   background: #f31859;
 }
 
+.filter-chip-no-image {
+  background: #fef08a;
+  color: #854d0e;
+}
+
+.filter-chip-no-image.active {
+  background: #ffee00;
+  color: #fff;
+}
+
+
 .field {
   display: flex;
   flex-direction: column;
