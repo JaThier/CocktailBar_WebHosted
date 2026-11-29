@@ -1,3 +1,5 @@
+import { generateCocktailId, normalizeStrength } from './cocktail-utils.js?v=3';
+import { mountCocktailDbTab } from './cocktaildb.js?v=13';
 import {
   addCocktail,
   addEvent,
