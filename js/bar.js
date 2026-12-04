@@ -39,7 +39,6 @@ const state = {
   events: [],
   activeTab: 'cocktails',
   searchQuery: '',
-  filterNoImage: false,
   museumArchiveSearchQuery: '',
   museumSelectedFilterKey: null,
   selectedCocktailId: null,
@@ -438,11 +437,7 @@ function matchesSearchQuery(cocktail, query) {
 }
 
 function getFilteredCocktails() {
-  let allCocktails = sortCocktailsByName(state.cocktails);
-
-  if (state.filterNoImage) {
-    allCocktails = allCocktails.filter((cocktail) => !cocktail.hasImage && !cocktail.image);
-  }
+  const allCocktails = sortCocktailsByName(state.cocktails);
 
   if (!state.searchQuery) {
     return allCocktails;
@@ -470,15 +465,10 @@ function renderCocktailsTab(options = {}) {
       <h3>Cocktails bearbeiten</h3>
       <button class="primary-button" id="add-cocktail" type="button">+ Cocktail hinzufügen</button>
     </div>
-    <div style="display: flex; gap: 0.5rem; align-items: flex-end; margin-bottom: 0.75rem; flex-wrap: wrap;">
-      <label class="filter-search-field" style="flex: 1; margin: 0; min-width: 180px;">
-        <span>Cocktail suchen</span>
-        <input id="bartender-cocktail-search" type="search" placeholder="Name oder Zutat" value="${escapeHtml(state.searchQuery)}" />
-      </label>
-      <button type="button" class="filter-chip filter-chip-no-image ${state.filterNoImage ? 'active' : ''}" data-action="toggle-bartender-no-image" style="height: 42px; padding: 0 0.85rem; font-size: 0.85rem; cursor: pointer; border-radius: 0.6rem; border: 1px solid var(--color-surface-border); display: inline-flex; align-items: center; gap: 0.35rem;">
-        📷 Ohne Bild
-      </button>
-    </div>
+    <label class="filter-search-field">
+      <span>Cocktail suchen</span>
+      <input id="bartender-cocktail-search" type="search" placeholder="Name oder Zutat" value="${escapeHtml(state.searchQuery)}" />
+    </label>
     <div class="cocktail-layout">
       <div class="cocktail-list" aria-label="Cocktail-Liste">
         ${filteredCocktails.length ? filteredCocktails.map((cocktail) => {
